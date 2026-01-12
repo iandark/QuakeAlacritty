@@ -1,0 +1,58 @@
+# =========================
+# macOS
+# =========================
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# =========================
+# Xcode
+# =========================
+build/
+DerivedData/
+*.xcuserstate
+*.xcuserdata/
+*.xccheckout
+*.xcscmblueprint
+
+# Xcode archives & results
+*.xcarchive
+*.xcresult
+
+# =========================
+# Swift / Xcode Generated
+# =========================
+.swiftpm/
+Package.resolved
+
+# =========================
+# Code Signing / Export
+# =========================
+ExportOptions.plist
+*.dSYM
+*.dSYM.zip
+
+# =========================
+# CI / Artifacts
+# =========================
+*.app.zip
+*.dmg
+
+# =========================
+# Logs / Temp
+# =========================
+*.log
+*.tmp
+
+# =========================
+# Vim / Editors
+# =========================
+*.swp
+*.swo
+*.bak
+
+# =========================
+# Optional (keep repo clean)
+# =========================
+.idea/
+.vscode/

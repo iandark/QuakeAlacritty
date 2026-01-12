@@ -1,0 +1,129 @@
+# .github/workflows/release.yml
+name: Release (tag)
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve container + scheme
+        id: xcode
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          WS="$(find . -maxdepth 1 -type d -name "*.xcworkspace" -print -quit || true)"
+          PRJ="$(find . -maxdepth 1 -type d -name "*.xcodeproj" -print -quit || true)"
+
+          if [[ -n "${WS:-}" ]]; then
+            CONTAINER_FLAG="-workspace"
+            CONTAINER_PATH="${WS#./}"
+            XCODE_ARGS=(-workspace "$CONTAINER_PATH")
+          elif [[ -n "${PRJ:-}" ]]; then
+            CONTAINER_FLAG="-project"
+            CONTAINER_PATH="${PRJ#./}"
+            XCODE_ARGS=(-project "$CONTAINER_PATH")
+          else
+            echo "No .xcworkspace or .xcodeproj found at repo root." >&2
+            ls -la
+            exit 1
+          fi
+
+          SCHEME="QuakeAlacritty"
+          if ! xcodebuild "${XCODE_ARGS[@]}" -list \
+              | sed -n '/Schemes:/,$p' \
+              | grep -qE "^[[:space:]]*${SCHEME}[[:space:]]*$"; then
+            SCHEME="$(
+              xcodebuild "${XCODE_ARGS[@]}" -list \
+                | sed -n '/Schemes:/,$p' \
+                | sed '1d' \
+                | awk '{$1=$1}1' \
+                | head -n1
+            )"
+          fi
+
+          [[ -n "${SCHEME:-}" ]] || { echo "No scheme found." >&2; exit 1; }
+
+          {
+            echo "container_flag=$CONTAINER_FLAG"
+            echo "container_path=$CONTAINER_PATH"
+            echo "scheme=$SCHEME"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build (Release, unsigned)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build
+
+          xcodebuild \
+            "${{ steps.xcode.outputs.container_flag }}" "${{ steps.xcode.outputs.container_path }}" \
+            -scheme "${{ steps.xcode.outputs.scheme }}" \
+            -configuration Release \
+            -derivedDataPath build/DerivedData \
+            -destination "platform=macOS" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Stage .app
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_PATH="$(find build/DerivedData/Build/Products/Release -maxdepth 2 -name "*.app" -print -quit)"
+          [[ -n "${APP_PATH:-}" ]] || { echo "No .app produced." >&2; exit 1; }
+
+          APP_NAME="$(basename "$APP_PATH" .app)"
+          mkdir -p build/out
+          cp -R "$APP_PATH" "build/out/$APP_NAME.app"
+
+      - name: Package ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_PATH="$(find build/out -maxdepth 1 -name "*.app" -print -quit)"
+          APP_NAME="$(basename "$APP_PATH" .app)"
+
+          ditto -c -k --sequesterRsrc --keepParent \
+            "build/out/$APP_NAME.app" \
+            "build/out/$APP_NAME-${GITHUB_REF_NAME}-macos.zip"
+
+      - name: Install create-dmg
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew update
+          brew install create-dmg
+
+      - name: Package DMG
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_PATH="$(find build/out -maxdepth 1 -name "*.app" -print -quit)"
+          APP_NAME="$(basename "$APP_PATH" .app)"
+
+          create-dmg \
+            --volname "$APP_NAME" \
+            --window-pos 200 120 \
+            --window-size 800 400 \
+            --icon-size 120 \
+            --app-drop-link 600 185 \
+            --icon "$APP_NAME.app" 200 185 \
+            "build/out/$APP_NAME-${GITHUB_REF_NAME}-macos.dmg" \
+            "build/out"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build/out/*.zip,build/out/*.dmg
+          generate_release_notes: true
